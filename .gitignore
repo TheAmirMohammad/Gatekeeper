@@ -1,0 +1,26 @@
+# Binaries & Build
+bin/
+dist/
+*.exe
+*.test
+*.out
+
+# Plans (Private development specs)
+docs/plans/
+plans/
+
+# Go
+vendor/
+go.work
+
+# Python / Scripts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment & OS
+.env
+.DS_Store
+*.swp
+*~

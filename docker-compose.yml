@@ -1,0 +1,121 @@
+version: '3.8'
+
+services:
+  lb:
+    image: nginx:alpine
+    container_name: gatekeeper-lb
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - gateway-1
+      - gateway-2
+
+  gateway-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: gatekeeper-node-1
+    environment:
+      PORT: "8081"
+      NODE_ID: "node-1"
+      DATABASE_URL: "postgres://gatekeeper:gatekeeper@postgres:5432/gatekeeper?sslmode=disable"
+      REDIS_URL: "redis://redis:6379/0"
+      MOCK_PROVIDER_URL: "http://mockprovider:9000"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-gk_admin_secret_token_12345}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4318"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  gateway-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: gatekeeper-node-2
+    environment:
+      PORT: "8082"
+      NODE_ID: "node-2"
+      DATABASE_URL: "postgres://gatekeeper:gatekeeper@postgres:5432/gatekeeper?sslmode=disable"
+      REDIS_URL: "redis://redis:6379/0"
+      MOCK_PROVIDER_URL: "http://mockprovider:9000"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-gk_admin_secret_token_12345}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4318"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  mockprovider:
+    build:
+      context: .
+      dockerfile: Dockerfile.mock
+    container_name: gatekeeper-mockprovider
+    ports:
+      - "9000:9000"
+
+  redis:
+    image: redis:7-alpine
+    container_name: gatekeeper-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: gatekeeper-postgres
+    environment:
+      POSTGRES_USER: gatekeeper
+      POSTGRES_PASSWORD: gatekeeper
+      POSTGRES_DB: gatekeeper
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatekeeper -d gatekeeper"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: gatekeeper-prometheus
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: gatekeeper-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: gatekeeper-jaeger
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: gatekeeper-ollama
+    profiles: ["local-llm"]
+    ports:
+      - "11434:11434"
+
+volumes:
+  pgdata:

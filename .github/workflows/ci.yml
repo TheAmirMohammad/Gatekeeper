@@ -1,0 +1,56 @@
+name: Gatekeeper CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  test:
+    name: Go Tests & Race Detection
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: gatekeeper
+          POSTGRES_PASSWORD: gatekeeper
+          POSTGRES_DB: gatekeeper
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: true
+
+      - name: Go Format and Vet Check
+        run: |
+          go vet ./...
+          test -z $(gofmt -l .)
+
+      - name: Run Go Tests
+        env:
+          DATABASE_URL: postgres://gatekeeper:gatekeeper@localhost:5432/gatekeeper?sslmode=disable
+          REDIS_URL: redis://localhost:6379/0
+        run: |
+          go test -race -v -coverprofile=coverage.out ./...
