@@ -89,16 +89,16 @@ func DrainStream(stream Stream, req *openai.ChatCompletionRequest) (*openai.Chat
 			return nil, err
 		}
 
+		if ev.Usage != nil {
+			lastUsage = ev.Usage
+		}
+
 		switch ev.Type {
 		case EventDelta:
 			sb.WriteString(ev.DeltaContent)
 		case EventFinish:
 			if ev.FinishReason != "" {
 				finishReason = ev.FinishReason
-			}
-		case EventUsage:
-			if ev.Usage != nil {
-				lastUsage = ev.Usage
 			}
 		case EventError:
 			return nil, ev.Error

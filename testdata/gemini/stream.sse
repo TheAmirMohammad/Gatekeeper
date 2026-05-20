@@ -1,0 +1,5 @@
+data: {"candidates":[{"content":{"parts":[{"text":"Hello"}],"role":"model"}}]}
+
+data: {"candidates":[{"content":{"parts":[{"text":" from Gemini!"}],"role":"model"}}]}
+
+data: {"candidates":[{"content":{"parts":[]},"finishReason":"STOP","role":"model"}],"usageMetadata":{"promptTokenCount":18,"candidatesTokenCount":10,"totalTokenCount":28}}
