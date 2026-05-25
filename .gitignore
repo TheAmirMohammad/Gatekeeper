@@ -1,6 +1,8 @@
 # Binaries & Build
 bin/
 dist/
+/gateway
+/mockprovider
 *.exe
 *.test
 *.out

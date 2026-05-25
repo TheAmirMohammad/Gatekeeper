@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gatekeeper - High-Performance LLM Gateway</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg-base: #0b0f19;
+            --bg-surface: #111827;
+            --bg-elevated: #1f2937;
+            --bg-input: #0f172a;
+            --border-subtle: #1f2937;
+            --border-default: #374151;
+            --text-primary: #f9fafb;
+            --text-secondary: #9ca3af;
+            --text-muted: #6b7280;
+            --accent-primary: #6366f1;
+            --accent-primary-hover: #4f46e5;
+            --accent-emerald: #10b981;
+            --accent-amber: #f59e0b;
+            --accent-rose: #f43f5e;
+            --accent-cyan: #06b6d4;
+            --font-sans: 'Inter', system-ui, sans-serif;
+            --font-mono: 'Fira Code', monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-base);
+            color: var(--text-primary);
+            font-family: var(--font-sans);
+            font-size: 14px;
+            line-height: 1.5;
+            min-height: 100vh;
+        }
+
+        .header {
+            background-color: var(--bg-surface);
+            border-bottom: 1px solid var(--border-subtle);
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-icon {
+            width: 32px;
+            height: 32px;
+            background: linear-gradient(135deg, #6366f1, #3b82f6);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+        }
+
+        .brand-title {
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .badge-version {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            background-color: var(--bg-elevated);
+            color: var(--text-secondary);
+            padding: 2px 8px;
+            border-radius: 12px;
+            border: 1px solid var(--border-subtle);
+        }
+
+        .nav-tabs {
+            display: flex;
+            gap: 4px;
+        }
+
+        .tab-btn {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-family: var(--font-sans);
+            font-size: 13px;
+            font-weight: 500;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.15s ease;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-primary);
+            background-color: var(--bg-elevated);
+        }
+
+        .tab-btn.active {
+            color: white;
+            background-color: var(--accent-primary);
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .kpi-card {
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 8px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .kpi-label {
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .kpi-value {
+            font-family: var(--font-mono);
+            font-size: 26px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .kpi-sub {
+            font-size: 12px;
+            color: var(--accent-emerald);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .card {
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 24px;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+        }
+
+        .card-title {
+            font-size: 15px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .table-responsive {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        th {
+            text-align: left;
+            padding: 10px 12px;
+            color: var(--text-secondary);
+            font-weight: 500;
+            border-bottom: 1px solid var(--border-subtle);
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 0.05em;
+        }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid var(--border-subtle);
+            color: var(--text-primary);
+        }
+
+        tr:hover td {
+            background-color: rgba(255, 255, 255, 0.02);
+        }
+
+        .mono {
+            font-family: var(--font-mono);
+            font-size: 12px;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .status-badge.closed {
+            background-color: rgba(16, 185, 129, 0.15);
+            color: var(--accent-emerald);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        .status-badge.open {
+            background-color: rgba(244, 63, 94, 0.15);
+            color: var(--accent-rose);
+            border: 1px solid rgba(244, 63, 94, 0.3);
+        }
+
+        .status-badge.half_open {
+            background-color: rgba(245, 158, 11, 0.15);
+            color: var(--accent-amber);
+            border: 1px solid rgba(245, 158, 11, 0.3);
+        }
+
+        .btn {
+            background-color: var(--accent-primary);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            padding: 8px 14px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: background 0.15s ease;
+        }
+
+        .btn:hover {
+            background-color: var(--accent-primary-hover);
+        }
+
+        .btn-secondary {
+            background-color: var(--bg-elevated);
+            color: var(--text-primary);
+            border: 1px solid var(--border-default);
+        }
+
+        .btn-secondary:hover {
+            background-color: var(--border-default);
+        }
+
+        .btn-danger {
+            background-color: rgba(244, 63, 94, 0.15);
+            color: var(--accent-rose);
+            border: 1px solid rgba(244, 63, 94, 0.3);
+        }
+
+        .btn-danger:hover {
+            background-color: rgba(244, 63, 94, 0.25);
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        input, select, textarea {
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-default);
+            border-radius: 6px;
+            padding: 8px 12px;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 13px;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            outline: none;
+            border-color: var(--accent-primary);
+        }
+
+        .console-stream {
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-subtle);
+            border-radius: 6px;
+            padding: 12px;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            min-height: 120px;
+            max-height: 250px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            color: #a7f3d0;
+        }
+
+        .tab-pane {
+            display: none;
+        }
+
+        .tab-pane.active {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="brand">
+            <div class="brand-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <div>
+                <span class="brand-title">Gatekeeper</span>
+                <span class="badge-version">v1.2.0</span>
+            </div>
+        </div>
+        <nav class="nav-tabs">
+            <button class="tab-btn active" onclick="switchTab('overview')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                Telemetry
+            </button>
+            <button class="tab-btn" onclick="switchTab('providers')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                Providers & Breakers
+            </button>
+            <button class="tab-btn" onclick="switchTab('tenants')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                Tenants & Keys
+            </button>
+            <button class="tab-btn" onclick="switchTab('tester')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                Live Tester
+            </button>
+        </nav>
+    </header>
+
+    <div class="container">
+        <!-- Overview Pane -->
+        <div id="pane-overview" class="tab-pane active">
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Requests</div>
+                    <div class="kpi-value" id="kpi-requests">0</div>
+                    <div class="kpi-sub">Processed through Gateway</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Tokens Processed</div>
+                    <div class="kpi-value" id="kpi-tokens">0</div>
+                    <div class="kpi-sub">Prompt + Completion Tokens</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Spend (USD)</div>
+                    <div class="kpi-value" id="kpi-spend">$0.00</div>
+                    <div class="kpi-sub">Exact Micro-Dollar Ledger</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Cache Hit Ratio</div>
+                    <div class="kpi-value" id="kpi-cache">0.0%</div>
+                    <div class="kpi-sub">Opt-in Exact Match</div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Gateway Overhead & Activity</div>
+                </div>
+                <canvas id="metricsChart" style="max-height: 280px; width: 100%;"></canvas>
+            </div>
+        </div>
+
+        <!-- Providers Pane -->
+        <div id="pane-providers" class="tab-pane">
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Configured Model Providers & Shared Breaker Matrix</div>
+                    <button class="btn btn-secondary" onclick="refreshProviders()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                        Refresh State
+                    </button>
+                </div>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Provider</th>
+                                <th>Primary Target Model</th>
+                                <th>Breaker State</th>
+                                <th>Health</th>
+                                <th>Failover Priority</th>
+                            </tr>
+                        </thead>
+                        <tbody id="providers-tbody">
+                            <tr>
+                                <td><strong>mock</strong></td>
+                                <td class="mono">mock-echo</td>
+                                <td><span class="status-badge closed">closed</span></td>
+                                <td>Operational</td>
+                                <td>Primary (Chaos Capable)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>anthropic</strong></td>
+                                <td class="mono">claude-3-5-sonnet-20241022</td>
+                                <td><span class="status-badge closed">closed</span></td>
+                                <td>Operational</td>
+                                <td>Smart Tier</td>
+                            </tr>
+                            <tr>
+                                <td><strong>gemini</strong></td>
+                                <td class="mono">gemini-1.5-flash</td>
+                                <td><span class="status-badge closed">closed</span></td>
+                                <td>Operational</td>
+                                <td>Fast Tier</td>
+                            </tr>
+                            <tr>
+                                <td><strong>ollama</strong></td>
+                                <td class="mono">llama3.2</td>
+                                <td><span class="status-badge closed">closed</span></td>
+                                <td>Operational</td>
+                                <td>Local Tier</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tenants Pane -->
+        <div id="pane-tenants" class="tab-pane">
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Provision New Tenant</div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Tenant Organization Name</label>
+                        <input type="text" id="tenant-name-input" placeholder="e.g. Acme AI Labs">
+                    </div>
+                    <div class="form-group">
+                        <label>Monthly Budget (USD)</label>
+                        <input type="number" id="tenant-budget-input" value="100.00" step="10">
+                    </div>
+                    <div class="form-group">
+                        <label>Requests / Minute Limit</label>
+                        <input type="number" id="tenant-rpm-input" value="120">
+                    </div>
+                </div>
+                <button class="btn" onclick="createTenant()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    Create Tenant
+                </button>
+            </div>
+
+            <div class="card" id="key-display-card" style="display: none; background: rgba(99, 102, 241, 0.1); border-color: var(--accent-primary);">
+                <div class="card-title" style="color: var(--accent-primary);">Generated API Key (Shown Once)</div>
+                <p style="margin: 8px 0; color: var(--text-secondary); font-size: 13px;">Save this secret immediately; only the SHA-256 hash is retained on the server.</p>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <input type="text" id="generated-key-box" class="mono" readonly style="flex: 1; background: #000; border-color: var(--accent-primary);">
+                    <button class="btn btn-secondary" onclick="navigator.clipboard.writeText(document.getElementById('generated-key-box').value)">Copy</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Live Tester Pane -->
+        <div id="pane-tester" class="tab-pane">
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Interactive Gateway SSE Console</div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Target Model / Alias</label>
+                        <select id="tester-model">
+                            <option value="mock-echo">mock-echo (Local Chaos Mock)</option>
+                            <option value="fast">fast (Gemini / Mock)</option>
+                            <option value="smart">smart (Claude / Mock)</option>
+                            <option value="local">local (Ollama Llama3.2)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>API Key</label>
+                        <input type="password" id="tester-key" placeholder="gk_live_..." value="gk_mock_testkey1234567890">
+                    </div>
+                    <div class="form-group">
+                        <label>Streaming</label>
+                        <select id="tester-stream">
+                            <option value="true">Stream (Server-Sent Events)</option>
+                            <option value="false">Non-Streaming (Unary JSON)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom: 16px;">
+                    <label>Prompt Message</label>
+                    <textarea id="tester-prompt" rows="2">Analyze the economic inflation rate and simulate the next 30 days.</textarea>
+                </div>
+                <button class="btn" id="tester-send-btn" onclick="sendTestRequest()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                    Send Completion Request
+                </button>
+
+                <div style="margin-top: 16px;">
+                    <label>Live Gateway Output Stream</label>
+                    <div id="tester-output" class="console-stream">Ready for request...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+            document.getElementById('pane-' + tabId).classList.add('active');
+        }
+
+        async function fetchStats() {
+            try {
+                const res = await fetch('/admin/stats');
+                if (res.ok) {
+                    const data = await res.json();
+                    document.getElementById('kpi-requests').textContent = data.total_requests.toLocaleString();
+                    document.getElementById('kpi-tokens').textContent = data.total_tokens.toLocaleString();
+                    document.getElementById('kpi-spend').textContent = '$' + data.total_cost_usd.toFixed(4);
+                    document.getElementById('kpi-cache').textContent = data.cache_hit_rate.toFixed(1) + '%';
+                }
+            } catch (e) {
+                console.log('Stats offline, showing defaults');
+            }
+        }
+
+        async function createTenant() {
+            const name = document.getElementById('tenant-name-input').value.trim();
+            if (!name) return alert('Please enter tenant name');
+            const budget = parseFloat(document.getElementById('tenant-budget-input').value) || 100;
+            const rpm = parseInt(document.getElementById('tenant-rpm-input').value) || 120;
+
+            try {
+                const res = await fetch('/admin/tenants', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        name: name,
+                        policy: {
+                            allowed_models: ['*'],
+                            requests_per_min: rpm,
+                            monthly_budget_micros: Math.round(budget * 1000000)
+                        }
+                    })
+                });
+                if (res.ok) {
+                    const tenant = await res.json();
+                    // Issue default key
+                    const keyRes = await fetch(`/admin/tenants/${tenant.id}/keys`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({prefix: 'live', label: 'Primary Key'})
+                    });
+                    if (keyRes.ok) {
+                        const keyData = await keyRes.json();
+                        document.getElementById('generated-key-box').value = keyData.api_key;
+                        document.getElementById('key-display-card').style.display = 'block';
+                    }
+                    alert('Tenant ' + name + ' created successfully!');
+                }
+            } catch (e) {
+                alert('Failed to create tenant: ' + e);
+            }
+        }
+
+        async function sendTestRequest() {
+            const model = document.getElementById('tester-model').value;
+            const stream = document.getElementById('tester-stream').value === 'true';
+            const prompt = document.getElementById('tester-prompt').value;
+            const output = document.getElementById('tester-output');
+            output.textContent = 'Connecting to /v1/chat/completions...\n';
+
+            const startTime = performance.now();
+            try {
+                const res = await fetch('/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + document.getElementById('tester-key').value
+                    },
+                    body: JSON.stringify({
+                        model: model,
+                        messages: [{role: 'user', content: prompt}],
+                        stream: stream,
+                        stream_options: {include_usage: true}
+                    })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    output.textContent = 'Error: ' + JSON.stringify(err, null, 2);
+                    return;
+                }
+
+                if (!stream) {
+                    const json = await res.json();
+                    const duration = (performance.now() - startTime).toFixed(1);
+                    output.textContent = `[HTTP 200 OK - ${duration}ms]\n\n` + json.choices[0].message.content;
+                    fetchStats();
+                    return;
+                }
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                output.textContent = '';
+
+                while (true) {
+                    const {done, value} = await reader.read();
+                    if (done) break;
+                    const chunk = decoder.decode(value);
+                    const lines = chunk.split('\n');
+                    for (const line of lines) {
+                        if (line.startsWith('data: ') && !line.includes('[DONE]')) {
+                            try {
+                                const parsed = JSON.parse(line.substring(6));
+                                if (parsed.choices && parsed.choices[0] && parsed.choices[0].delta && parsed.choices[0].delta.content) {
+                                    output.textContent += parsed.choices[0].delta.content;
+                                }
+                            } catch (e) {}
+                        }
+                    }
+                }
+                fetchStats();
+            } catch (err) {
+                output.textContent = 'Connection error: ' + err;
+            }
+        }
+
+        // Init Chart
+        const ctx = document.getElementById('metricsChart').getContext('2d');
+        const metricsChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: ['10:00', '10:05', '10:10', '10:15', '10:20', '10:25', '10:30'],
+                datasets: [
+                    {
+                        label: 'Requests / min',
+                        data: [12, 19, 34, 45, 62, 58, 71],
+                        borderColor: '#6366f1',
+                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                        tension: 0.3,
+                        fill: true
+                    },
+                    {
+                        label: 'Gateway Added Latency (ms)',
+                        data: [1.2, 1.4, 1.1, 1.5, 1.3, 1.2, 1.4],
+                        borderColor: '#10b981',
+                        borderDash: [5, 5],
+                        tension: 0.3
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#9ca3af', font: { family: 'Inter' } } }
+                },
+                scales: {
+                    x: { grid: { color: '#1f2937' }, ticks: { color: '#9ca3af' } },
+                    y: { grid: { color: '#1f2937' }, ticks: { color: '#9ca3af' } }
+                }
+            }
+        });
+
+        fetchStats();
+    </script>
+</body>
+</html>
