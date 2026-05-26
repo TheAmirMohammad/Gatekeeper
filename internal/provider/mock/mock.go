@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gatekeeper/gatekeeper/internal/openai"
@@ -60,6 +61,7 @@ func (p *Provider) ChatStream(ctx context.Context, req *openai.ChatCompletionReq
 }
 
 type memStream struct {
+	mu            sync.Mutex
 	tokens        []string
 	idx           int
 	latency       time.Duration
@@ -68,17 +70,29 @@ type memStream struct {
 }
 
 func (s *memStream) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.done = true
 	return nil
 }
 
 func (s *memStream) Next() (provider.Event, error) {
+	s.mu.Lock()
 	if s.done {
+		s.mu.Unlock()
 		return provider.Event{}, io.EOF
 	}
+	s.mu.Unlock()
 
 	if s.latency > 0 {
 		time.Sleep(s.latency)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.done {
+		return provider.Event{}, io.EOF
 	}
 
 	if s.truncateAfter > 0 && s.idx >= s.truncateAfter {
