@@ -127,13 +127,15 @@ func (r *Router) ExecuteChat(ctx context.Context, req *openai.ChatCompletionRequ
 		return nil, Target{}, 0, err
 	}
 
+	var lastErr error
 	var attemptErrs []string
 	attempts := 0
 
 	for _, target := range targets {
 		attempts++
 		if r.breaker != nil && !r.breaker.Allow(ctx, target.ProviderName, target.ModelName) {
-			attemptErrs = append(attemptErrs, fmt.Sprintf("%s/%s: circuit breaker OPEN", target.ProviderName, target.ModelName))
+			lastErr = fmt.Errorf("%s/%s: circuit breaker OPEN", target.ProviderName, target.ModelName)
+			attemptErrs = append(attemptErrs, lastErr.Error())
 			continue
 		}
 
@@ -148,6 +150,7 @@ func (r *Router) ExecuteChat(ctx context.Context, req *openai.ChatCompletionRequ
 			return resp, target, attempts, nil
 		}
 
+		lastErr = err
 		// Check retryability
 		var normErr *provider.NormalizedError
 		if errors.As(err, &normErr) && !normErr.Retryable {
@@ -162,6 +165,9 @@ func (r *Router) ExecuteChat(ctx context.Context, req *openai.ChatCompletionRequ
 		attemptErrs = append(attemptErrs, fmt.Sprintf("%s/%s failed: %v", target.ProviderName, target.ModelName, err))
 	}
 
+	if lastErr != nil {
+		return nil, Target{}, attempts, lastErr
+	}
 	return nil, Target{}, attempts, fmt.Errorf("all providers in fallback chain failed (attempts: %d): %s", attempts, strings.Join(attemptErrs, "; "))
 }
 
@@ -172,13 +178,15 @@ func (r *Router) ExecuteStream(ctx context.Context, req *openai.ChatCompletionRe
 		return nil, Target{}, 0, err
 	}
 
+	var lastErr error
 	var attemptErrs []string
 	attempts := 0
 
 	for _, target := range targets {
 		attempts++
 		if r.breaker != nil && !r.breaker.Allow(ctx, target.ProviderName, target.ModelName) {
-			attemptErrs = append(attemptErrs, fmt.Sprintf("%s/%s: circuit breaker OPEN", target.ProviderName, target.ModelName))
+			lastErr = fmt.Errorf("%s/%s: circuit breaker OPEN", target.ProviderName, target.ModelName)
+			attemptErrs = append(attemptErrs, lastErr.Error())
 			continue
 		}
 
@@ -193,6 +201,7 @@ func (r *Router) ExecuteStream(ctx context.Context, req *openai.ChatCompletionRe
 			return stream, target, attempts, nil
 		}
 
+		lastErr = err
 		var normErr *provider.NormalizedError
 		if errors.As(err, &normErr) && !normErr.Retryable {
 			return nil, target, attempts, err
@@ -204,5 +213,8 @@ func (r *Router) ExecuteStream(ctx context.Context, req *openai.ChatCompletionRe
 		attemptErrs = append(attemptErrs, fmt.Sprintf("%s/%s failed: %v", target.ProviderName, target.ModelName, err))
 	}
 
+	if lastErr != nil {
+		return nil, Target{}, attempts, lastErr
+	}
 	return nil, Target{}, attempts, fmt.Errorf("all providers in fallback chain failed (attempts: %d): %s", attempts, strings.Join(attemptErrs, "; "))
 }

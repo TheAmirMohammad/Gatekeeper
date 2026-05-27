@@ -15,6 +15,7 @@ import (
 	"github.com/gatekeeper/gatekeeper/internal/breaker"
 	"github.com/gatekeeper/gatekeeper/internal/budget"
 	"github.com/gatekeeper/gatekeeper/internal/cache"
+	"github.com/gatekeeper/gatekeeper/internal/filters"
 	"github.com/gatekeeper/gatekeeper/internal/gateway"
 	"github.com/gatekeeper/gatekeeper/internal/provider"
 	"github.com/gatekeeper/gatekeeper/internal/provider/anthropic"
@@ -146,9 +147,22 @@ func main() {
 	rEngine := router.NewRouter(providers, cb)
 	ledger := accounting.NewAsyncLedger(pool, rdb, 2000, 50, 200*time.Millisecond)
 	authCache := auth.NewCache(60 * time.Second)
+	pricing := accounting.NewPricingTable()
 
-	// 5. Initialize Server
-	srv := gateway.NewServer(gateway.Config{MaxBodyBytes: 4 << 20}, providers, mockP)
+	// 5. Initialize Server with Dependency Inversion (SOLID)
+	deps := gateway.Dependencies{
+		Router:         rEngine,
+		Limiter:        limiter,
+		Budget:         budgetMgr,
+		Cache:          cCache,
+		Ledger:         ledger,
+		Pricing:        pricing,
+		AuthMiddleware: auth.Middleware(authRepo, authCache),
+		RequestFilters: []filters.RequestFilter{
+			filters.NewBlocklistFilter([]string{"malicious_drop_table"}),
+		},
+	}
+	srv := gateway.NewServerWithDeps(gateway.Config{MaxBodyBytes: 4 << 20}, deps, providers, mockP)
 	engine := srv.Engine()
 
 	// Mount Metrics
@@ -167,16 +181,6 @@ func main() {
 	adminSrv := admin.NewServer(adminToken, authRepo, ledger, cb, providers)
 	adminGroup := engine.Group("/admin")
 	adminSrv.RegisterRoutes(adminGroup)
-
-	// Attach middleware providing router, cache, budget, and rate limiters
-	engine.Use(func(c *gin.Context) {
-		c.Set("router", rEngine)
-		c.Set("budget_manager", budgetMgr)
-		c.Set("cache", cCache)
-		c.Set("auth_cache", authCache)
-		c.Next()
-	})
-	engine.Use(ratelimit.Middleware(limiter))
 
 	httpServer := &http.Server{
 		Addr:         ":" + port,

@@ -8,15 +8,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gatekeeper/gatekeeper/internal/cache"
 	"github.com/gatekeeper/gatekeeper/internal/openai"
 	"github.com/gatekeeper/gatekeeper/internal/provider"
 	"github.com/gatekeeper/gatekeeper/internal/tokens"
 	"github.com/gin-gonic/gin"
 )
 
+// StreamRelayResult captures the complete outcome of relaying an SSE stream.
+type StreamRelayResult struct {
+	PromptTokens     int
+	CompletionTokens int
+	Estimated        bool
+	Truncated        bool
+	CollectedTokens  []string
+	FullContent      string
+	Err              error
+}
+
 // RelayStream streams normalized events to a Gin client via SSE.
-// It returns (promptTokens, completionTokens, isEstimated, truncated, err).
-func RelayStream(c *gin.Context, stream provider.Stream, req *openai.ChatCompletionRequest, providerName string) (int, int, bool, bool, error) {
+func RelayStream(c *gin.Context, stream provider.Stream, req *openai.ChatCompletionRequest, providerName string) StreamRelayResult {
 	defer stream.Close()
 
 	c.Header("Content-Type", "text/event-stream")
@@ -34,9 +45,7 @@ func RelayStream(c *gin.Context, stream provider.Stream, req *openai.ChatComplet
 	var lastUsage *openai.Usage
 	estimated := false
 	truncated := false
-	chunkIndex := 0
 
-	// Channel to receive events or errors from upstream stream reader
 	type streamResult struct {
 		event provider.Event
 		err   error
@@ -65,10 +74,17 @@ func RelayStream(c *gin.Context, stream provider.Stream, req *openai.ChatComplet
 			truncated = true
 			pTokens, _ := tokens.CountMessagesTokens(req.Model, req.Messages)
 			cTokens, _ := tokens.CountTextTokens(req.Model, strings.Join(collectedTokens, ""))
-			return pTokens, cTokens, true, true, c.Request.Context().Err()
+			return StreamRelayResult{
+				PromptTokens:     pTokens,
+				CompletionTokens: cTokens,
+				Estimated:        true,
+				Truncated:        true,
+				CollectedTokens:  collectedTokens,
+				FullContent:      strings.Join(collectedTokens, ""),
+				Err:              c.Request.Context().Err(),
+			}
 
 		case <-heartbeatTicker.C:
-			// Emit SSE comment to keep connection alive
 			_, _ = fmt.Fprint(c.Writer, ": ping\n\n")
 			c.Writer.Flush()
 
@@ -80,13 +96,20 @@ func RelayStream(c *gin.Context, stream provider.Stream, req *openai.ChatComplet
 				if res.err == io.EOF {
 					goto FinishStream
 				}
-				// Mid-stream error
 				truncated = true
 				emitMidstreamError(c.Writer, respID, now, req.Model, res.err)
 				c.Writer.Flush()
 				pTokens, _ := tokens.CountMessagesTokens(req.Model, req.Messages)
 				cTokens, _ := tokens.CountTextTokens(req.Model, strings.Join(collectedTokens, ""))
-				return pTokens, cTokens, true, true, res.err
+				return StreamRelayResult{
+					PromptTokens:     pTokens,
+					CompletionTokens: cTokens,
+					Estimated:        true,
+					Truncated:        true,
+					CollectedTokens:  collectedTokens,
+					FullContent:      strings.Join(collectedTokens, ""),
+					Err:              res.err,
+				}
 			}
 
 			ev := res.event
@@ -108,7 +131,6 @@ func RelayStream(c *gin.Context, stream provider.Stream, req *openai.ChatComplet
 							},
 						},
 					}
-					chunkIndex++
 					emitJSONChunk(c.Writer, chunk)
 					c.Writer.Flush()
 				}
@@ -144,7 +166,15 @@ func RelayStream(c *gin.Context, stream provider.Stream, req *openai.ChatComplet
 				c.Writer.Flush()
 				pTokens, _ := tokens.CountMessagesTokens(req.Model, req.Messages)
 				cTokens, _ := tokens.CountTextTokens(req.Model, strings.Join(collectedTokens, ""))
-				return pTokens, cTokens, true, true, ev.Error
+				return StreamRelayResult{
+					PromptTokens:     pTokens,
+					CompletionTokens: cTokens,
+					Estimated:        true,
+					Truncated:        true,
+					CollectedTokens:  collectedTokens,
+					FullContent:      strings.Join(collectedTokens, ""),
+					Err:              ev.Error,
+				}
 			}
 		}
 	}
@@ -162,7 +192,6 @@ FinishStream:
 		estimated = true
 	}
 
-	// Always append final usage chunk when client asked for include_usage
 	if req.StreamOptions != nil && req.StreamOptions.IncludeUsage {
 		usageChunk := openai.ChatCompletionChunk{
 			ID:      respID,
@@ -179,11 +208,76 @@ FinishStream:
 		emitJSONChunk(c.Writer, usageChunk)
 	}
 
-	// End stream
 	_, _ = fmt.Fprint(c.Writer, "data: [DONE]\n\n")
 	c.Writer.Flush()
 
-	return promptTokens, completionTokens, estimated, truncated, nil
+	return StreamRelayResult{
+		PromptTokens:     promptTokens,
+		CompletionTokens: completionTokens,
+		Estimated:        estimated,
+		Truncated:        truncated,
+		CollectedTokens:  collectedTokens,
+		FullContent:      strings.Join(collectedTokens, ""),
+		Err:              nil,
+	}
+}
+
+// ReplayCachedStream replays pre-cached SSE chunks directly to the client.
+func ReplayCachedStream(c *gin.Context, entry *cache.Entry, req *openai.ChatCompletionRequest) {
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("Transfer-Encoding", "chunked")
+	c.Header("X-Gatekeeper-Provider", "cache")
+	c.Header("X-Gatekeeper-Cache", "hit")
+	c.Status(http.StatusOK)
+	c.Writer.Flush()
+
+	respID := fmt.Sprintf("chatcmpl-cached-%d", time.Now().UnixNano())
+	now := time.Now().Unix()
+
+	for _, chunkText := range entry.Chunks {
+		chunk := openai.ChatCompletionChunk{
+			ID:      respID,
+			Object:  "chat.completion.chunk",
+			Created: now,
+			Model:   req.Model,
+			Choices: []openai.ChunkChoice{
+				{
+					Index: 0,
+					Delta: openai.ChunkDelta{
+						Content: chunkText,
+					},
+				},
+			},
+		}
+		emitJSONChunk(c.Writer, chunk)
+		c.Writer.Flush()
+	}
+
+	stopReason := "stop"
+	finalChunk := openai.ChatCompletionChunk{
+		ID:      respID,
+		Object:  "chat.completion.chunk",
+		Created: now,
+		Model:   req.Model,
+		Choices: []openai.ChunkChoice{
+			{
+				Index:        0,
+				FinishReason: &stopReason,
+			},
+		},
+	}
+	if req.StreamOptions != nil && req.StreamOptions.IncludeUsage {
+		finalChunk.Usage = &openai.Usage{
+			PromptTokens:     entry.InputTokens,
+			CompletionTokens: entry.OutputTokens,
+			TotalTokens:      entry.InputTokens + entry.OutputTokens,
+		}
+	}
+	emitJSONChunk(c.Writer, finalChunk)
+	_, _ = fmt.Fprint(c.Writer, "data: [DONE]\n\n")
+	c.Writer.Flush()
 }
 
 func emitJSONChunk(w io.Writer, val any) {
