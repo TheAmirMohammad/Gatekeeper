@@ -41,7 +41,7 @@ func main() {
 
 	adminToken := os.Getenv("ADMIN_TOKEN")
 	if adminToken == "" {
-		adminToken = "admin-secret-token"
+		log.Fatal("ADMIN_TOKEN must be set")
 	}
 
 	dbURL := os.Getenv("DATABASE_URL")
